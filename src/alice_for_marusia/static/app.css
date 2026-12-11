@@ -80,3 +80,7 @@ footer { border-top: 1px solid #272b30; margin-top: 38px; padding-top: 20px; col
 .brand-mark { width: 34px; height: 34px; border: 1px solid #70502e; border-radius: 50%; color: var(--orange); display: grid; place-items: center; font-size: 22px; font-weight: 500; }
 .eyebrow { font-size: 9px; letter-spacing: .16em; color: var(--dim); font-weight: 700; margin: 0 0 10px; }
 .account-icon { font-size: 24px; color: var(--accent); }
+
+.assistant-toggle { display:flex; align-items:center; justify-content:space-between; gap:20px; cursor:pointer; }
+.assistant-toggle small { display:block; margin-top:6px; color:var(--dim); }
+.assistant-toggle input { width:44px; height:25px; flex:0 0 44px; accent-color:#ff9b2a; cursor:pointer; }

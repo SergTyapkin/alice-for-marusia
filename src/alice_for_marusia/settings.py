@@ -13,7 +13,7 @@ def _after_fork():
 
 if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_after_fork)
-DEFAULTS = {"wake_threshold": 70, "vpn_mode": "xray"}
+DEFAULTS = {"wake_threshold": 70, "vpn_mode": "xray", "enabled": True}
 
 
 def read_json(path, default):
@@ -44,17 +44,21 @@ def write_json(path, value):
 def settings():
     result = dict(DEFAULTS)
     result.update(read_json(DATA / "settings.json", {}))
+    if type(result.get("enabled")) is not bool:
+        result["enabled"] = True
     try:
-        result["wake_threshold"] = max(60, min(80, int(result["wake_threshold"])))
+        result["wake_threshold"] = max(60, min(90, int(result["wake_threshold"])))
     except (TypeError, ValueError):
         result["wake_threshold"] = 70
     return result
 
 
 def update(**changes):
+    if "enabled" in changes and type(changes["enabled"]) is not bool:
+        raise ValueError("Недопустимое состояние Алисы")
     if "wake_threshold" in changes:
         n = changes["wake_threshold"]
-        if type(n) is not int or not 60 <= n <= 80:
+        if type(n) is not int or not 60 <= n <= 90:
             raise ValueError("Недопустимая чувствительность")
     if "vpn_mode" in changes and changes["vpn_mode"] not in ("direct", "xray"):
         raise ValueError("Неизвестный режим подключения")

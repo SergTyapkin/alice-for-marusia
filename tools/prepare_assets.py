@@ -5,6 +5,7 @@ import argparse, array, asyncio, math, pathlib, sys, wave
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from alice_for_marusia.network import PROMPTS
+from alice_for_marusia.address import NUMBER_PROMPTS
 
 
 def tone(path, notes):
@@ -42,6 +43,7 @@ async def prepare(destination):
     texts = {"thinking": "Думаю.", "no_dialog": "Такого диалога нет."}
     texts.update({"setup-" + k: v for k, v in PROMPTS.items()})
     texts.update({"digit-" + str(i): str(i) for i in range(10)})
+    texts.update(NUMBER_PROMPTS)
     texts["digit-dot"] = "точка"
     texts["digit-colon"] = "двоеточие"
     texts.update(

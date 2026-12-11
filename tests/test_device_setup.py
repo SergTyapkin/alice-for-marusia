@@ -6,17 +6,40 @@ from alice_for_marusia.auth import validate_identity
 
 
 class SetupTests(unittest.TestCase):
+    def test_assistant_switch_persists_and_preserves_threshold(self):
+        from alice_for_marusia.web import Application
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(config, "DATA", pathlib.Path(tmp)),
+        ):
+            self.assertTrue(config.settings()["enabled"])
+            config.update(wake_threshold=83)
+            app = Application(None)
+            app.post("/api/settings", {"enabled": False})
+            self.assertFalse(config.settings()["enabled"])
+            self.assertEqual(config.settings()["wake_threshold"], 83)
+            app.post("/api/settings/reset", {})
+            self.assertFalse(config.settings()["enabled"])
+            app.post("/api/settings", {"enabled": True})
+            self.assertTrue(config.settings()["enabled"])
+            for invalid in (0, 1, "false", None):
+                with self.assertRaises(ValueError):
+                    config.update(enabled=invalid)
+
     def test_threshold_default_limits_and_persistence(self):
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch.object(config, "DATA", pathlib.Path(tmp)),
         ):
             self.assertEqual(config.settings()["wake_threshold"], 70)
-            for invalid in (59, 81, 65.5, True):
+            for invalid in (59, 91, 65.5, True):
                 with self.assertRaises(ValueError):
                     config.update(wake_threshold=invalid)
             config.update(wake_threshold=76)
             self.assertEqual(config.settings()["wake_threshold"], 76)
+            config.update(wake_threshold=90)
+            self.assertEqual(config.settings()["wake_threshold"], 90)
             config.update(wake_threshold=70)
             self.assertEqual(config.settings()["wake_threshold"], 70)
 

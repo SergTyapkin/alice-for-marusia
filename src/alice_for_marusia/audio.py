@@ -11,10 +11,38 @@ ENV["SSL_CERT_FILE"] = "/etc/ssl/certs/ca-certificates.crt"
 
 async def synthesize(text, path):
     import edge_tts
+    import aiohttp
     from .settings import settings
+    from .diagnostics import event
 
     proxy = "http://127.0.0.1:18780" if settings()["vpn_mode"] == "xray" else None
-    await edge_tts.Communicate(text, "ru-RU-SvetlanaNeural", proxy=proxy).save(path)
+    # A successful GPT response must not be discarded after one transient
+    # empty response from the independent speech service. A fresh connection
+    # bypasses a failing VPN route on the second attempt (speech only).
+    for attempt, route in enumerate((proxy, None)):
+        try:
+            await asyncio.wait_for(
+                edge_tts.Communicate(text, "ru-RU-SvetlanaNeural", proxy=route).save(
+                    path
+                ),
+                timeout=20,
+            )
+            return
+        except (
+            edge_tts.exceptions.NoAudioReceived,
+            aiohttp.ClientError,
+            OSError,
+            asyncio.TimeoutError,
+        ) as exc:
+            try:
+                os.unlink(path)
+            except FileNotFoundError:
+                pass
+            if attempt:
+                event("TTS_FAILED", type(exc).__name__, "direct")
+                raise
+            event("TTS_RETRY", type(exc).__name__, "proxy" if route else "direct")
+            await asyncio.sleep(0.2)
 
 
 PHRASES = {

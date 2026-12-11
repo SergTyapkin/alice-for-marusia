@@ -20,6 +20,7 @@ from .audio import ROOT, MPG
 from .controls import ends_dialogue, no_speech_timeout, ShortTouch
 from .conversations import Dialogs
 from .speech import speech_worker
+from .cue import ActivationCue, prepare_wake
 from .workers import (
     play_file,
     play_activation,
@@ -181,7 +182,7 @@ def get_text(rec, s):
 def main():
     from .network import Readiness, play_setup
     from .web import start as start_web
-    from .settings import LOCK
+    from .settings import LOCK, settings
 
     readiness = Readiness()
     readiness.start()
@@ -190,6 +191,7 @@ def main():
     except OSError:
         web = None
         log("WEB_UNAVAILABLE")
+    wake_path = prepare_wake(ASSETS, MPG, ENV)
     os.chdir("/tmp/sherpa-test")
     cfg.model_config.num_threads = 1
     rec = create(c.byref(cfg))
@@ -296,6 +298,8 @@ def main():
 
     def activate():
         nonlocal phase, cue
+        if not settings()["enabled"]:
+            return
         cancel_all()
         status = readiness.snapshot()
         if status["state"] in ("offline", "login", "vpn"):
@@ -327,19 +331,48 @@ def main():
         indicator_set("listen")
         discard_before = listen_started - 0.10 if with_cue else listen_started
         if with_cue:
-            cue_path = (
-                ASSETS + "/wake.wav"
-                if os.path.exists(ASSETS + "/wake.wav")
-                else ASSETS + "/wake.mp3"
+            cue = ActivationCue(wake_path, wake_guard, ENV)
+            log(
+                "WAKE_CUE_LAUNCHED_MS",
+                round((time.monotonic() - listen_started) * 1000),
             )
-            wake_guard.value = time.monotonic() + 5
-            cue = start_process(play_activation, cue_path, wake_guard)
         log("LISTENING")
 
     log("MODEL_READY")
-    cue = start_process(play_file, asset_path("ready"))
+    enabled = settings()["enabled"]
+    last_settings_check = 0
+    if enabled:
+        cue = start_process(play_file, asset_path("ready"))
     try:
         while True:
+            now = time.monotonic()
+            if now - last_settings_check >= 0.2:
+                last_settings_check = now
+                current_enabled = settings()["enabled"]
+                if current_enabled != enabled:
+                    enabled = current_enabled
+                    cancel_all()
+                    if question_stream:
+                        drop_stream(question_stream)
+                        question_stream = None
+                    phase = "idle"
+                    request_started = 0
+                    discard_before = now
+                    reset_wake()
+                    for pending in (wakes, touches):
+                        while True:
+                            try:
+                                pending.get_nowait()
+                            except queue.Empty:
+                                break
+                    log("ALISA_ENABLED" if enabled else "ALISA_DISABLED")
+            if not enabled:
+                # Drain microphone blocks without recognition; web stays live.
+                try:
+                    events.get(timeout=0.1)
+                except queue.Empty:
+                    pass
+                continue
             if time.monotonic() - last_health > 60:
                 last_health = time.monotonic()
                 with open("/proc/meminfo") as f:

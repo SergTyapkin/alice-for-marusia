@@ -26,6 +26,10 @@ def monitor_wake(events, healthy, stop, root, base_env, guard):
         }
     )
     while not stop.is_set():
+        if not settings()["enabled"]:
+            healthy.clear()
+            stop.wait(0.2)
+            continue
         audio = writer = detector = None
         forwarding_stop = threading.Event()
         try:
@@ -117,7 +121,8 @@ def monitor_wake(events, healthy, stop, root, base_env, guard):
                 and writer.poll() is None
                 and audio.poll() is None
             ):
-                if settings()["wake_threshold"] != threshold:
+                current = settings()
+                if not current["enabled"] or current["wake_threshold"] != threshold:
                     event("KWS_RECONFIGURE")
                     break
                 if not select.select([detector.stdout], [], [], 0.2)[0]:

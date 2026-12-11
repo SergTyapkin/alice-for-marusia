@@ -126,7 +126,14 @@ class Application:
 
     def post(self, path, data):
         if path == "/api/settings":
-            return update(wake_threshold=data["threshold"])
+            changes = {}
+            if "threshold" in data:
+                changes["wake_threshold"] = data["threshold"]
+            if "enabled" in data:
+                changes["enabled"] = data["enabled"]
+            if not changes:
+                raise ValueError("Не указаны настройки")
+            return update(**changes)
         if path == "/api/settings/reset":
             return update(wake_threshold=70)
         if path == "/api/login/start":

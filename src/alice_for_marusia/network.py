@@ -2,6 +2,7 @@
 
 import os, pathlib, socket, threading, time, urllib.request
 from .settings import DATA
+from .address import address_parts, address_text
 
 PROMPTS = {
     "offline": "Подключите колонку к интернету так, как подсказывает Маруся.",
@@ -156,14 +157,19 @@ def play_setup(kind, ip, root, mpg, env, guard):
     def ip_audio():
         if not ip:
             return None
-        path = cache / ("address-" + ip.replace(".", "-") + ".mp3")
+        path = cache / (
+            "address-whole-" + ip.replace(".", "-").replace(":", "-") + ".mp3"
+        )
+        offline = path.with_suffix(".wav")
+        if offline.exists():
+            return offline
         if not path.exists():
             try:
 
                 async def make():
                     await asyncio.wait_for(
                         synthesize(
-                            ip.replace(".", " точка ").replace(":", " двоеточие "),
+                            address_text(ip),
                             str(path) + ".new",
                         ),
                         8,
@@ -194,14 +200,78 @@ def play_setup(kind, ip, root, mpg, env, guard):
                     play(path)
                 elif ip:
                     # A VPN failure can also prevent online speech synthesis.
-                    # Keep a completely offline digit-by-digit fallback.
-                    for word in ip:
-                        path = cache / (
-                            "digit-"
-                            + ({".": "dot", ":": "colon"}.get(word, word))
-                            + ".mp3"
-                        )
-                        if path.exists():
-                            play(path)
+                    # Whole number words are available even without online TTS.
+                    play_offline_address(ip, cache, mpg, env, play)
     finally:
         guard.value = time.monotonic() + 1
+
+
+def play_offline_address(ip, cache, mpg, env, play):
+    """Join cached number words into one PCM stream, avoiding per-word players."""
+    import array
+    import shutil
+    import subprocess
+    import sys
+    import tempfile
+    import wave
+
+    decoder_env = env.copy()
+    decoder_env["LD_LIBRARY_PATH"] = mpg + "/usr/lib/aarch64-linux-gnu"
+    with tempfile.TemporaryDirectory(prefix="alisa-address-") as directory:
+        output = pathlib.Path(directory) / "address.wav"
+        with wave.open(str(output), "wb") as joined:
+            parameters = None
+            for index, (key, _) in enumerate(address_parts(ip)):
+                decoded = pathlib.Path(directory) / f"{index}.wav"
+                subprocess.run(
+                    [
+                        mpg + "/usr/bin/mpg123.bin",
+                        "-q",
+                        "-e",
+                        "s16",
+                        "-w",
+                        str(decoded),
+                        str(cache / (key + ".mp3")),
+                    ],
+                    env=decoder_env,
+                    check=True,
+                    timeout=10,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                with wave.open(str(decoded), "rb") as source:
+                    current = (
+                        source.getnchannels(),
+                        source.getsampwidth(),
+                        source.getframerate(),
+                    )
+                    if parameters is None:
+                        parameters = current
+                        joined.setnchannels(current[0])
+                        joined.setsampwidth(current[1])
+                        joined.setframerate(current[2])
+                    if current != parameters or current[1] != 2:
+                        raise ValueError("Incompatible cached speech format")
+                    samples = array.array("h", source.readframes(source.getnframes()))
+                if sys.byteorder != "little":
+                    samples.byteswap()
+                active = [i for i, value in enumerate(samples) if abs(value) > 200]
+                if active:
+                    padding = int(current[0] * current[2] * 0.025)
+                    start = max(0, active[0] - padding) // current[0] * current[0]
+                    end = (
+                        min(len(samples), active[-1] + padding + current[0])
+                        // current[0]
+                        * current[0]
+                    )
+                    samples = samples[start:end]
+                if sys.byteorder != "little":
+                    samples.byteswap()
+                joined.writeframes(samples.tobytes())
+        cached = cache / (
+            "address-whole-" + ip.replace(".", "-").replace(":", "-") + ".wav"
+        )
+        temporary = cached.with_suffix('.wav.new')
+        shutil.copyfile(output, temporary)
+        os.replace(temporary, cached)
+        play(cached)
